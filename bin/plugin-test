@@ -58,6 +58,26 @@ test "$1" = --of && test "$2" = "/a b" && echo '{"focus": true}'
             self.assertIn("pipeline render", run(*share, ok=False).stderr)
             run("plugin", "doctor")
 
+    def test_dashboard_assets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            board = Path(__file__).resolve().with_name("board")
+            env = dict(os.environ, HOME=tmp, BOARD_NO_TMUX="1", BOARD_NO_OS_SCAN="1", BOARD_NO_SYNC="1")
+            page = Path(tmp) / "page.html"
+            def run(*args):
+                subprocess.run([board, *args], env=env, check=True, capture_output=True)
+            run("create", "demo")
+            run("web", "--no-open", "-o", page)
+            full = page.read_text()
+            self.assertIn("function renderMix(", full)
+            self.assertIn(".mix-take.on", full)
+            run("plugin", "disable", "audio-review")
+            run("web", "--no-open", "-o", page)
+            basic = page.read_text()
+            self.assertNotIn("function renderMix(", basic)
+            self.assertNotIn(".mix-take.on", basic)
+            self.assertIn("<audio controls", basic)
+            self.assertNotIn("__PLUGIN_", full + basic)
+
     def test_selection(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(plugins, "BUNDLED", ("demo",)):
             path = Path(tmp) / "plugins.json"

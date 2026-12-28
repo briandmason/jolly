@@ -63,3 +63,15 @@ checks, including any existing hold. Settings are retained when disabled.
 maps a key to a validator that raises ValueError for invalid input.
 `before_share` receives keyword arguments `conn`, `paths`, `to`, `args` and
 `operator`. It returns an optional note or rejects the delivery.
+
+## audio-review
+
+`describe_attachments(root, files)` callbacks can annotate staged file
+metadata. This bundle groups takes by loudness correlation using FFmpeg
+when available. Its CSS and JavaScript provide numbered questions, timestamp
+seeking and comparison playback. Without it, the board keeps the full message
+and renders browser audio controls.
+
+Register trusted local CSS and JS paths in `registry.assets`. These files
+are inlined in the dashboard and included in the page version. Dashboard
+scripts run in the page context with the same privileges as the board UI.
