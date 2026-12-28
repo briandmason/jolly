@@ -54,6 +54,8 @@ def load_board_module():
 
 
 with tempfile.TemporaryDirectory() as tmp:
+    # Exercise the legacy defaults independently of the developer's plugin selection.
+    os.environ["HOME"] = tmp
     db = Path(tmp) / "board.db"
     tmux_dir = Path(tmp) / "tmux"
     tmux_dir.mkdir()

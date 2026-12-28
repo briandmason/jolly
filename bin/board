@@ -6421,11 +6421,13 @@ def add_filter_args(p: argparse.ArgumentParser, include_after: bool = False) -> 
     p.add_argument("--json", action="store_true")
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(*, management_only: bool = False) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="board", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd")
 
     jolly_plugins.add_parser(sub)
+    if management_only:
+        return parser
     p_create = sub.add_parser("create", aliases=["new"], help="create or update a room")
     p_create.add_argument("name")
     p_create.add_argument("-t", "--title")
@@ -6711,14 +6713,17 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = build_parser()
     raw_argv = list(sys.argv[1:] if argv is None else argv)
+    # Keep recovery commands available even when an enabled bundle fails to import.
+    parser = build_parser(management_only=raw_argv[:1] == ["plugin"])
     if not raw_argv or (raw_argv[0].startswith("-") and raw_argv[0] not in ("-h", "--help")):
         raw_argv = ["list", *raw_argv]
     args = parser.parse_args(raw_argv)
 
+    if args.cmd == "plugin":
+        return jolly_plugins.configure(args, existing_board=db_path().exists())
+
     dispatch = {
-        "plugin": jolly_plugins.configure,
         "create": cmd_create, "new": cmd_create, "boards": cmd_boards,
         "online": cmd_online, "who": cmd_online, "checkin": cmd_checkin, "ping": cmd_checkin,
         "wait": cmd_wait,

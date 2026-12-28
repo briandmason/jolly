@@ -53,6 +53,8 @@ def until(what, seconds=40):
 
 
 with tempfile.TemporaryDirectory() as tmp:
+    # Exercise the legacy defaults independently of the developer's plugin selection.
+    os.environ["HOME"] = tmp
     key, here, there = "k" * 40, port(), port()
     share = Path(tmp) / "shared"
     env = dict(os.environ, BOARD_DB=f"{tmp}/b/board.db", BOARD_SHARE_DIR=str(share), BOARD_HOST="homebase", BOARD_WAKE="off", BOARD_NO_OS_SCAN="1", BOARD_NO_OPEN="1",

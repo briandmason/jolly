@@ -16,6 +16,7 @@ A local-first agent swarm manager for running parallel coding agents (Claude Cod
 git clone https://github.com/bkazez/jolly.git
 cd jolly
 ./install.sh          # links bin/* into ~/bin
+board plugin init     # once, before the first board command on a fresh install
 ```
 
 Start the local web UI:

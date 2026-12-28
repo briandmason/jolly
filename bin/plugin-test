@@ -78,8 +78,23 @@ test "$1" = --of && test "$2" = "/a b" && echo '{"focus": true}'
             self.assertIn("<audio controls", basic)
             self.assertNotIn("__PLUGIN_", full + basic)
 
+    def test_fresh_and_upgrade(self):
+        board = Path(__file__).resolve().with_name("board")
+        for existing in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                db = Path(tmp) / "board.db"
+                env = dict(os.environ, HOME=tmp, BOARD_DB=str(db))
+                if existing:
+                    db.touch()
+                cmd = [board, "plugin", "init"]
+                subprocess.run(cmd, env=env, capture_output=True, check=True)
+                config = Path(tmp) / ".config/jolly/plugins.json"
+                self.assertEqual(plugins.selection(config), list(plugins.LEGACY) if existing else [])
+                self.assertNotEqual(subprocess.run(cmd, env=env, capture_output=True).returncode, 0)
+                self.assertEqual(db.exists(), existing)
+
     def test_selection(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(plugins, "BUNDLED", ("demo",)):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(plugins, "BUNDLED", ("demo",)), patch.object(plugins, "LEGACY", ("demo",)):
             path = Path(tmp) / "plugins.json"
             self.assertEqual(plugins.selection(path), ["demo"])
             path.write_text('{"enabled":[]}')
