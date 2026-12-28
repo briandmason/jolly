@@ -24,6 +24,28 @@ Start the local web UI:
 board serve --port 7780
 ```
 
+## Operator identity
+
+Set the human operator before starting the board or running CLI commands:
+
+```bash
+export JOLLY_USER=alex
+export JOLLY_DISPLAY_NAME="Alex Rivera"
+board serve --port 7780
+```
+
+Use the same settings on each peer and in any service or hook that runs
+`board`. Restart running servers and refresh the dashboard after a change.
+`JOLLY_USER` selects the inbox, dashboard author and recipient of plan and
+review requests. Use a unique handle such as `alex` or `@alex`. Handles are
+lowercased. The optional display name defaults to the capitalized handle.
+
+With neither setting, the operator remains `@ben` (Ben). Historical authors
+and mentions stay unchanged, so changing the handle leaves earlier requests
+addressed to the old handle. The `board ben` alias, `--ben` flags and existing
+database and JSON field names remain compatible. The handle identifies the
+operator in messages and does not authenticate users.
+
 ## Core commands
 
 ```bash
