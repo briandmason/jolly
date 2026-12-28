@@ -57,7 +57,6 @@ import tempfile
 import threading
 import time
 import uuid
-import zipfile
 import zlib
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -109,13 +108,8 @@ READ_LATEST = 12
 LOAD_NOTICE_SECONDS = 5 * 60
 SYNC_TIMEOUT = 90.0
 HOME_ROOM = "agent-ops"
+OPERATOR = "ben"
 SAME_MUSIC = 0.8
-WAV_SUFFIXES = (".wav", ".wave")
-SOUND_SUFFIXES = {
-    *WAV_SUFFIXES, ".flac", ".mp3", ".m4a", ".aac", ".opus", ".ogg", ".aif", ".aiff", ".caf", ".w64",
-    ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".zip", ".tar", ".tgz", ".gz", ".7z", ".rar",
-}
-
 # Settings editable under the gear on board.html: key -> (default, min, max).
 LIMITS = {
     "team": (3, 1, 10),
@@ -663,9 +657,8 @@ def save_setting(conn: sqlite3.Connection, key: str, value: str) -> None:
         _, least, most = LIMITS[key]
         if value and not (value.isdecimal() and least <= int(value) <= most):
             raise ValueError(f"Between {least} and {most}")
-    elif key == "mix_hold":
-        if len(value) > 300:
-            raise ValueError("Up to 300 characters")
+    elif key in jolly_plugins.active().settings:
+        jolly_plugins.active().settings[key](value)
     elif key.startswith("computer:") and key[9:] in computer_names(conn):
         if len(value) > 30:
             raise ValueError("Up to 30 letters")
@@ -703,7 +696,7 @@ def cmd_setting(args) -> int:
         conn.close()
 
 
-# ---- Sharing, attachments & ARCM mix gate
+# ---- Sharing and attachments
 
 def classify_file(path: Path) -> str:
     if path.is_dir():
@@ -826,81 +819,6 @@ def scan_staged_files(root: Path, dest: Path) -> tuple[int, int, list[dict]]:
                 })
     mark_same_music(root, listed)
     return total_bytes, total_count, listed
-
-
-def wav_origin(f) -> str:
-    if f.read(12)[8:] != b"WAVE":
-        return ""
-    while len(head := f.read(8)) == 8:
-        size = int.from_bytes(head[4:], "little")
-        if head[:4] == b"LIST" and size < 1 << 20:
-            body = f.read(size + (size & 1))
-            at = 4 if body[:4] == b"INFO" else len(body)
-            while at + 8 <= len(body):
-                n = int.from_bytes(body[at + 4 : at + 8], "little")
-                if body[at : at + 4] == b"ARCM":
-                    return body[at + 8 : at + 8 + n].rstrip(b"\0").decode("utf-8", "replace")
-                at += 8 + n + (n & 1)
-        else:
-            f.seek(size + (size & 1), 1)
-    return ""
-
-
-def mix_origin(path: Path) -> str:
-    if path.suffix.lower() not in WAV_SUFFIXES:
-        return ""
-    with path.open("rb") as f:
-        return wav_origin(f)
-
-
-def refuse_mix_hold(conn: sqlite3.Connection, raw_paths: list[str], to_val: str | None, why: str | None) -> None:
-    if not raw_paths or (why or "").strip():
-        return
-    row = conn.execute("SELECT value FROM settings WHERE key = 'mix_hold'").fetchone()
-    reason = (row["value"] if row else "").strip()
-    if not reason:
-        return
-    to_set = {x.strip().lower().lstrip("@") for x in (to_val or "").split(",") if x.strip()}
-    if to_set and "ben" not in to_set:
-        return
-    audio = []
-    for raw in raw_paths:
-        root = Path(raw).expanduser()
-        for f in sorted(root.rglob("*")) if root.is_dir() else [root]:
-            if f.is_file() and not f.name.startswith("._") and f.suffix.lower() in SOUND_SUFFIXES:
-                audio.append(f.name)
-    if audio:
-        sys.exit(
-            f"board: mixes for Ben are on hold while important pipeline render fixes are unmerged ({reason}).\n"
-            f"Blocked: {', '.join(audio[:5])}{'...' if len(audio) > 5 else ''}\n"
-            f'Land those fixes on main first, then clear with: board setting mix_hold ""'
-        )
-
-
-def refuse_hand_mixes(raw_paths: list[str], why: str | None) -> str:
-    found = []
-    for raw in raw_paths:
-        root = Path(raw).expanduser()
-        for f in sorted(root.rglob("*")) if root.is_dir() else [root]:
-            if not f.is_file() or f.name.startswith("._"):
-                continue
-            if zipfile.is_zipfile(f):
-                with zipfile.ZipFile(f) as z:
-                    for name in z.namelist():
-                        if Path(name).suffix.lower() in SOUND_SUFFIXES:
-                            with z.open(name) as inner:
-                                found.append((f"{f.name}/{name}", wav_origin(inner) if name.lower().endswith(WAV_SUFFIXES) else ""))
-            elif f.suffix.lower() in SOUND_SUFFIXES:
-                found.append((f.name, mix_origin(f)))
-    found = [f"{name}: {origin or 'does not say pipeline render made it'}" for name, origin in found if origin.split(",")[0] != "pipeline render"]
-    if not found:
-        return ""
-    if not (why or "").strip():
-        sys.exit(
-            "board: not straight from pipeline render, so not shared:\n  " + "\n  ".join(found)
-            + '\nPut the change in the goal and run pipeline render again, or say what this is with --not-a-mix "WHY"; Ben sees that line.'
-        )
-    return f"By hand: {why.strip()}"
 
 
 def stage_paths(raw_paths: list[str], *, name: str | None = None) -> dict:
@@ -4623,8 +4541,9 @@ def cmd_post(args) -> int:
     author, project, host, session_id = detect_meta(args.author)
     refuse_claimed_approval(author, title, body, *map(file_names, attach_paths))
     args.tags = ask_ben_once(conn, args, args.to, title, body, author, args.tags)
-    refuse_mix_hold(conn, attach_paths, args.to, getattr(args, "not_a_mix", None))
-    said = refuse_hand_mixes(attach_paths, getattr(args, "not_a_mix", None))
+    said = jolly_plugins.active().validate_share(
+        conn=conn, paths=attach_paths, to=args.to, args=args, operator=OPERATOR,
+    )
     body = "\n".join(x for x in (body, said) if x)
     staged_items = [stage_paths([p]) for p in attach_paths]
     if not title and staged_items:
@@ -4662,10 +4581,11 @@ def cmd_post(args) -> int:
 def cmd_share(args) -> int:
     conn = connect()
     author, project, host, session_id = detect_meta(args.author)
-    to_val = args.to if args.to is not None else "ben"
+    to_val = args.to if args.to is not None else OPERATOR
     tags_raw = ask_ben_once(conn, args, to_val, args.title or "", args.note or "", author, f"share,{args.tags}" if args.tags else "share")
-    refuse_mix_hold(conn, args.paths, to_val, args.not_a_mix)
-    said = refuse_hand_mixes(args.paths, args.not_a_mix)
+    said = jolly_plugins.active().validate_share(
+        conn=conn, paths=args.paths, to=to_val, args=args, operator=OPERATOR,
+    )
     refuse_claimed_approval(author, args.title or "", args.note or "", said, *map(file_names, args.paths))
     staged = stage_paths(args.paths, name=args.name)
     note = (args.note or "").strip()
@@ -6584,7 +6504,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--to")
         p.add_argument("--tags")
         p.add_argument("-a", "--attach", action="append", default=[])
-        p.add_argument("--not-a-mix", metavar="WHY")
+        for add_arguments in jolly_plugins.active().share_arguments:
+            add_arguments(p)
         if p is p_post:
             p.add_argument("-r", "--reply", type=int)
         p.add_argument("--also", action="store_true")
@@ -6599,7 +6520,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_share = sub.add_parser("share", aliases=["deliver", "drop"], help="stage into ~/Desktop/From Agents/ and post")
     p_share.add_argument("paths", nargs="+")
-    p_share.add_argument("--not-a-mix", metavar="WHY")
+    for add_arguments in jolly_plugins.active().share_arguments:
+        add_arguments(p_share)
     p_share.add_argument("-n", "--name")
     p_share.add_argument("-b", "--board", "-c", "--channel", dest="board")
     p_share.add_argument("-t", "--title")
