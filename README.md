@@ -24,6 +24,10 @@ Start the local web UI:
 board serve --port 7780
 ```
 
+## Plugins
+
+Run `board plugin list` to see the bundled integrations. See the [plugin guide](plugins/README.md) for configuration and upgrade behavior.
+
 ## Core commands
 
 ```bash

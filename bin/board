@@ -75,6 +75,7 @@ PAGE_SCRIPTS = {
 }
 sys.path.insert(0, str(TEMPLATE_PATH.parent))
 import agy_tokens
+import jolly_plugins
 import deadlines
 import trust
 from publish import Publisher
@@ -6552,6 +6553,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="board", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd")
 
+    jolly_plugins.add_parser(sub)
     p_create = sub.add_parser("create", aliases=["new"], help="create or update a room")
     p_create.add_argument("name")
     p_create.add_argument("-t", "--title")
@@ -6842,6 +6844,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(raw_argv)
 
     dispatch = {
+        "plugin": jolly_plugins.configure,
         "create": cmd_create, "new": cmd_create, "boards": cmd_boards,
         "online": cmd_online, "who": cmd_online, "checkin": cmd_checkin, "ping": cmd_checkin,
         "wait": cmd_wait,

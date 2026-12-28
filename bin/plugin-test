@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Exercise plugin configuration without using the developer's home directory."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+import jolly_plugins as plugins
+
+
+class RegistryTests(unittest.TestCase):
+    def test_selection(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(plugins, "BUNDLED", ("demo",)):
+            path = Path(tmp) / "plugins.json"
+            self.assertEqual(plugins.selection(path), ["demo"])
+            path.write_text('{"enabled":[]}')
+            self.assertEqual(plugins.selection(path), [])
+            for names in (["../demo"], ["demo", "demo"], ["missing"], None):
+                path.write_text(json.dumps({"enabled": names}))
+                with self.assertRaises(SystemExit):
+                    plugins.selection(path)
+
+    def test_registration(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(plugins, "ROOT", Path(tmp)), patch.object(plugins, "BUNDLED", ("demo",)):
+            with self.assertRaises(SystemExit):
+                plugins.load(["demo"])
+            path = Path(tmp) / "demo/plugin.py"
+            path.parent.mkdir()
+            path.write_text("def register(r): r.before_share.append(lambda **kw: 'checked')")
+            self.assertEqual(plugins.load(["demo"]).validate_share(), "checked")
+            self.assertEqual(plugins.load([]).validate_share(), "")
+
+    def test_policy_errors_block_but_advisory_errors_warn(self):
+        def broken():
+            raise ValueError("test failure")
+        r = plugins.Registry()
+        r.before_share.append(broken)
+        with self.assertRaises(ValueError):
+            r.validate_share()
+        with patch("sys.stderr") as stderr:
+            self.assertEqual(list(r.advisory([broken, lambda: 4])), [4])
+            self.assertTrue(stderr.write.called)
+
+
+if __name__ == "__main__":
+    unittest.main()
