@@ -9,6 +9,8 @@ import sqlite3
 import time
 from pathlib import Path
 
+from jolly_identity import NAME, NAME_RE
+
 DEFAULT_TAIL_BYTES = 64 * 1024
 FALLBACK_TAIL_BYTES = 512 * 1024
 DEFAULT_RECENT_SECONDS = 12 * 3600
@@ -39,9 +41,9 @@ CI_WATCH_RE = re.compile(
     re.IGNORECASE,
 )
 SESSION_PROFILE_RE = re.compile(r"^session-profile:\s+a background command\b", re.IGNORECASE)
-WORKER_ORDER_RE = re.compile(r"^Ben's verbatim request \(order #\d+\):", re.IGNORECASE)
+WORKER_ORDER_RE = re.compile(rf"^{NAME_RE}'s verbatim request \(order #\d+\):", re.IGNORECASE)
 FORWARDED_BEN_RE = re.compile(
-    r"^(?:===\s*FORWARDED VERBATIM FROM\b|Ben \(#\d+(?:, [^)\n]+)?\):|Additional verbatim requirement from Ben \(#\d+\))",
+    rf"^(?:===\s*FORWARDED VERBATIM FROM\b|{NAME_RE} \(#\d+(?:, [^)\n]+)?\):|Additional verbatim requirement from {NAME_RE} \(#\d+\))",
     re.IGNORECASE,
 )
 
@@ -265,7 +267,7 @@ def unquote_markdown(text: str) -> str:
     return re.sub(r"(?m)^>[ \t]?", "", (text or "").replace("\r\n", "\n"))
 
 
-def format_verbatim_user_block(messages: list[dict], *, header: str = "Ben:") -> str:
+def format_verbatim_user_block(messages: list[dict], *, header: str = f"{NAME}:") -> str:
     """Format extracted Ben messages untouched as clean Markdown blockquotes."""
     if not messages:
         return ""

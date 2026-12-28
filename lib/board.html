@@ -1611,7 +1611,7 @@ function syncHash(val) {
 
 function applyHash(rawHash) {
   const h = decodeURIComponent(String(rawHash || '').replace(/^#/, '')).trim();
-  if (!h || h === '@ben' || h.toLowerCase() === 'ben') {
+  if (!h || h.replace(/^@/, '').toLowerCase() === ME_LOWER) {
     state.view = 'room';
     state.worker = '';
     state.room = FOR_YOU;
@@ -1764,7 +1764,7 @@ function linkifyPosts(text, hold) {
     if (rooms.has(name)) return `${pre}${word}${hold(`<a href="#${name}" data-room-link="${name}">#${name}</a>`)}`;
     const post = /^\d+$/.test(name) && byId.get(Number(name));
     if (!post || post.status === 'archived' || !(word || Math.abs(drawing - post.id) < NEAR)) return m;
-    return `${pre}${hold(`<a href="#${name}" data-go="${name}">${post.author === 'ben' ? 'your message in ' : ''}#${esc(post.channel)} ${esc(fmtTime(post.created_at))}</a>`)}`;
+    return `${pre}${hold(`<a href="#${name}" data-go="${name}">${post.author === ME_LOWER ? 'your message in ' : ''}#${esc(post.channel)} ${esc(fmtTime(post.created_at))}</a>`)}`;
   });
 }
 
@@ -1945,14 +1945,14 @@ function matchesPerson(p, who) {
 
 // What Ben is asked: a plan to agree to, or finished work to judge.
 function asksBen(p) {
-  return matchesPerson(p, 'ben') && (p.author || '').toLowerCase() !== 'ben'
+  return matchesPerson(p, ME_LOWER) && (p.author || '').toLowerCase() !== ME_LOWER
     && (p.tags || '').split(',').some((t) => t === 'plan' || t === 'review' || t === 'share');
 }
 
 function benAnsweredIds(posts) {
   const answered = new Set();
   for (const p of posts || []) {
-    if ((p.author || '').toLowerCase() === 'ben' && p.parent_id) answered.add(p.parent_id);
+    if ((p.author || '').toLowerCase() === ME_LOWER && p.parent_id) answered.add(p.parent_id);
   }
   return answered;
 }
@@ -1960,13 +1960,13 @@ function benAnsweredIds(posts) {
 // What @ben holds: agent messages directed to Ben that he has not yet replied to
 // (never his own messages, auto-captured terminal chat prompts, or agent-to-agent forwards).
 function forBen(p, byId, answered) {
-  if ((p.author || '').toLowerCase() === 'ben') return false;
+  if ((p.author || '').toLowerCase() === ME_LOWER) return false;
   const tags = (p.tags || '').toLowerCase().split(',').filter(Boolean);
   if (tags.includes('chat') || tags.includes('forward')) return false;
   if (answered && answered.has(p.id)) return false;
-  if (matchesPerson(p, 'ben')) return true;
+  if (matchesPerson(p, ME_LOWER)) return true;
   if (!p.parent_id || p.to_agent) return false;
-  return (byId.get(p.parent_id)?.author || '').toLowerCase() === 'ben';
+  return (byId.get(p.parent_id)?.author || '').toLowerCase() === ME_LOWER;
 }
 
 function matchesQuery(p, q) {
@@ -2076,7 +2076,7 @@ function renderRooms(rooms, posts) {
   const unreadByRoom = new Map(), readHere = state.read[FOR_YOU] || 0, byId = new Map(posts.map((p) => [p.id, p])), answered = benAnsweredIds(posts);
   for (const p of posts) {
     const seen = Math.max(state.read[p.channel] || 0, readHere);
-    if (p.arrived > seen && (state.view !== 'room' || p.channel !== state.room) && p.author.toLowerCase() !== 'ben' && forBen(p, byId, answered)) {
+    if (p.arrived > seen && (state.view !== 'room' || p.channel !== state.room) && p.author.toLowerCase() !== ME_LOWER && forBen(p, byId, answered)) {
       for (const r of [p.channel, FOR_YOU]) unreadByRoom.set(r, (unreadByRoom.get(r) || 0) + 1);
     }
   }
@@ -3718,7 +3718,7 @@ function mentionCandidates(prefix) {
   for (const proj of (DATA.projects || [])) {
     add(proj, 'start new agent', false);
   }
-  add('ben', 'Ben', false);
+  add(ME_LOWER, DATA.display_name || ME_LOWER, false);
   return out.slice(0, 8);
 }
 
@@ -3922,7 +3922,7 @@ if (LIVE) {
     if (!name) return;
     await fetch('/api/boards', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, description: '', author: 'ben' }),
+      body: JSON.stringify({ name, description: '', author: ME_LOWER }),
     });
     $('rf-name').value = '';
     $('room-form').hidden = true;
@@ -4027,7 +4027,7 @@ if (LIVE) {
     if (!replyId && !hasMention && !inForYou && posts.length) {
       // Prefer the latest post from an agent belonging to this room's project so guest
       // replies across rooms never hijack owner project feedback.
-      const nonBen = posts.filter((p) => (p.author || '').toLowerCase() !== 'ben');
+      const nonBen = posts.filter((p) => (p.author || '').toLowerCase() !== ME_LOWER);
       const roomNative = nonBen.filter((p) => postMatchesRoom(p, room));
       const picked = roomNative.length ? roomNative[roomNative.length - 1]
         : (nonBen.length ? nonBen[nonBen.length - 1] : posts[posts.length - 1]);
@@ -4050,7 +4050,7 @@ if (LIVE) {
       parent_id: replyId,
       created_at: new Date().toISOString(),
       channel: room,
-      author: 'ben',
+      author: ME_LOWER,
       to_agent: '',
       tags: '',
       title: '',
@@ -4065,7 +4065,7 @@ if (LIVE) {
     try {
       const r = await fetch('/api/posts', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ board: room, body, author: 'ben', reply: replyId }),
+        body: JSON.stringify({ board: room, body, author: ME_LOWER, reply: replyId }),
       });
       if (!r.ok) throw new Error('send failed');
       if (r.status === 202) {
