@@ -35,3 +35,11 @@ def register(registry):
 A hook exception during validation blocks the operation. Advisory hooks such
 as job estimates warn and let the scheduler use its normal defaults.
 The subsequent migrations connect the registry to individual call sites.
+
+## project-focus
+
+`project_priority(cwd, client)` supplies a boolean for load notices and
+scheduler tie breaks. Any true result wins. The bundle asks `BOARD_MANAGE`
+(default `~/.local/bin/jolly-manage`) or `SIMQ_MANAGE` (when set) for
+`--of CWD` and reads the JSON `focus` field. Without a provider, scheduling
+still uses normal priorities, deadlines and load.

@@ -14,7 +14,7 @@ from typing import Callable
 ROOT = Path(__file__).resolve().parents[1] / "plugins"
 CONFIG = Path.home() / ".config/jolly/plugins.json"
 # Keep existing behavior on upgrade when no explicit selection has been saved.
-BUNDLED = ()
+BUNDLED = ("project-focus",)
 
 
 @dataclass
@@ -31,6 +31,9 @@ class Registry:
     def validate_share(self, **context) -> str:
         # A rejection or exception must stop staging, even if earlier hooks allowed it.
         return "\n".join(note for hook in self.before_share if (note := hook(**context)))
+
+    def focused(self, cwd, client: str) -> bool:
+        return any(self.advisory(self.project_priority, cwd, client))
 
     def advisory(self, hooks, *args):
         for hook in hooks:
