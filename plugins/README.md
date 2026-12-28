@@ -43,3 +43,11 @@ scheduler tie breaks. Any true result wins. The bundle asks `BOARD_MANAGE`
 (default `~/.local/bin/jolly-manage`) or `SIMQ_MANAGE` (when set) for
 `--of CWD` and reads the JSON `focus` field. Without a provider, scheduling
 still uses normal priorities, deadlines and load.
+
+## session-profile
+
+The first valid `job_limits(label)` result gives the wait and run estimates
+in seconds. All `job_finished(job, code, ended)` observers receive completion.
+The bundled adapter uses the existing trusted local Python file at
+`SIMQ_SESSION_PROFILE` (default `~/.local/lib/session_profile.py`). A missing
+provider leaves the scheduler's normal timeout and ranking rules intact.

@@ -48,7 +48,7 @@ slot: on 2026-11-16 one hung for 6 hours and another for 17, and every other
 session's tests waited behind them. A soak test that really needs longer says
 so with --timeout.
 
-Each job is recorded by session-profile (~/.local/bin) under the
+The optional session-profile plugin records jobs under the
 Claude session that queued it, from CLAUDE_CODE_SESSION_ID here or
 LC_CLAUDE_SESSION_ID across ssh. A job that waits or runs past its limit from
 that history says so on stderr while it is still waiting or running, and every
@@ -79,8 +79,6 @@ CMD runs with SIMQ_JOB set, so a script that queues itself does not wait
 behind itself. The queue lives in ~/.cache/simq; `SIMQ=off` runs CMD at once.
 """
 import fcntl
-import importlib.machinery
-import importlib.util
 import json
 import os
 import plistlib
@@ -137,7 +135,6 @@ STAGGER_SECONDS = 15.0        # pause between starting two jobs so load_1m catch
 RESERVE_WINDOW = 90.0         # seconds a newly started job carries a synthetic core reserve
 RESERVE_CORES = 3.5           # synthetic cores reserved per newly started job
 AGING_FACTOR = 2.0            # each second waited reduces effective job size by 2s (prevents starvation)
-PROFILE = Path(os.environ.get("SIMQ_SESSION_PROFILE", str(HOME / ".local/lib/session_profile.py")))
 HOST = os.uname().nodename.split(".")[0]
 _SCRIPT_PATH = Path(__file__).resolve()
 try:
@@ -156,17 +153,6 @@ def script_changed(path=_SCRIPT_PATH, loaded_mtime=_SCRIPT_MTIME, now=None):
         return False
     now = time.time() if now is None else now
     return st_mtime > loaded_mtime and (now - st_mtime) >= 1.0
-
-
-def profiler():
-    """session-profile as a module, or None: simq runs without it."""
-    try:
-        loader = importlib.machinery.SourceFileLoader("session_profile", str(PROFILE))
-        module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
-        loader.exec_module(module)
-        return module
-    except Exception:
-        return None
 
 
 def seconds(s):
@@ -951,11 +937,7 @@ def run(argv):
 
     cwd = os.getcwd()
     job_label = label or " ".join(argv)[:160]
-    profile = profiler()
-    try:
-        wait_limit, run_limit = profile.simq_limits(job_label)
-    except Exception:
-        wait_limit = run_limit = float("inf")
+    wait_limit, run_limit = jolly_plugins.active().limits(job_label)
     # Estimated duration for Shortest-Job-First ordering: use historical run limit when known, else timeout hint.
     est_sec = min(float(timeout) * 60.0, run_limit) if run_limit < float("inf") else float(timeout) * 60.0
     focus = jolly_plugins.active().focused(cwd, "simq")
@@ -994,10 +976,7 @@ def run(argv):
         started = job.get("started", ended)
         print(f"simq: #{job['id']} on {HOST} done: waited {int(started - job['enqueued'])}s, "
               f"ran {int(ended - started)}s, exit {code}", file=sys.stderr)
-        try:
-            profile.record_simq(job, code, ended)
-        except Exception:
-            pass
+        jolly_plugins.active().finished(job, code, ended)
 
     cmd = ["nice", "-n", "10", *argv] if kind == "heavy" and argv[0] != "nice" else argv
     while True:

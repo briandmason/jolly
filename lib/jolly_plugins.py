@@ -14,7 +14,7 @@ from typing import Callable
 ROOT = Path(__file__).resolve().parents[1] / "plugins"
 CONFIG = Path.home() / ".config/jolly/plugins.json"
 # Keep existing behavior on upgrade when no explicit selection has been saved.
-BUNDLED = ("project-focus",)
+BUNDLED = ("project-focus", "session-profile")
 
 
 @dataclass
@@ -34,6 +34,22 @@ class Registry:
 
     def focused(self, cwd, client: str) -> bool:
         return any(self.advisory(self.project_priority, cwd, client))
+
+    def limits(self, label):
+        for result in self.advisory(self.job_limits, label):
+            if result is not None:
+                try:
+                    wait, run = result
+                    if wait >= 0 and run >= 0:
+                        return wait, run
+                except (ValueError, TypeError):
+                    pass
+                print("jolly: ignoring invalid job limits", file=sys.stderr)
+        return float("inf"), float("inf")
+
+    def finished(self, job, code, ended):
+        for _ in self.advisory(self.job_finished, job, code, ended):
+            pass
 
     def advisory(self, hooks, *args):
         for hook in hooks:
