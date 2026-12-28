@@ -14,7 +14,7 @@ from typing import Callable
 ROOT = Path(__file__).resolve().parents[1] / "plugins"
 CONFIG = Path.home() / ".config/jolly/plugins.json"
 # Keep existing behavior on upgrade when no explicit selection has been saved.
-BUNDLED = ("project-focus", "session-profile", "pipeline-render")
+BUNDLED = ("project-focus", "session-profile", "pipeline-render", "audio-review")
 
 
 @dataclass

@@ -1531,20 +1531,23 @@ with contextlib.ExitStack():
     c1 = [math.sin(i / 7.0) + 2.0 for i in range(100)]
     c2 = [1.1 * v + 0.05 for v in c1]
     c3 = [math.cos(i / 2.3) + 2.0 for i in range(100)]
-    orig_lc = bm.loudness_curve
+    spec = importlib.util.spec_from_file_location("audio_review", BOARD.parents[1] / "plugins/audio-review/plugin.py")
+    audio_review = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(audio_review)
+    orig_lc = audio_review.loudness_curve
     try:
-        bm.loudness_curve = lambda p: {"a.wav": c1, "b.wav": c2, "c.wav": c3}[p.name]
+        audio_review.loudness_curve = lambda p: {"a.wav": c1, "b.wav": c2, "c.wav": c3}[p.name]
         items = [
             {"rel": "a.wav", "kind": "audio"},
             {"rel": "b.wav", "kind": "audio"},
             {"rel": "c.wav", "kind": "audio"},
         ]
-        bm.mark_same_music(Path("."), items)
+        audio_review.mark_same_music(Path("."), items)
         check("mark_same_music groups correlated audio and separates unrelated audio (Py 3.9+)",
               items[0].get("music") == 1 and items[1].get("music") == 1 and items[2].get("music") == 2,
               json.dumps(items))
     finally:
-        bm.loudness_curve = orig_lc
+        audio_review.loudness_curve = orig_lc
 
     # Cross-process non-blocking rsync flock in run_sync prevents overlapping duplicate rsync transfers
     with tempfile.TemporaryDirectory(prefix="board-rsync-lock-") as rtmp:
