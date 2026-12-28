@@ -1,12 +1,16 @@
 # Bundled plugins
 
-An installation with no configuration keeps the legacy behavior of all bundled
-integrations. On a fresh setup run `board plugin init` for a minimal board.
-This writes `{"enabled": []}` to `~/.config/jolly/plugins.json`. **On an
-existing installation this would turn off delivery checks.** Use
-`board plugin list`, then `board plugin disable NAME` or `board plugin enable NAME`
-to make a targeted change. Once saved, the list is explicit and newly bundled
-integrations stay off until enabled.
+Run `board plugin init` once. On a fresh installation this writes
+`{"enabled": []}` to `~/.config/jolly/plugins.json`. When the active board
+database already exists, initialization preserves the four legacy plugins.
+It never overwrites an existing selection or modifies the database.
+If you use `BOARD_DB`, set it before initialization. The selection applies
+to the entire user account on this host, including other board databases.
+
+Without a configuration the four legacy plugins stay enabled. Future
+plugins are opt-in. Use `board plugin list` to inspect the effective set,
+then `board plugin disable NAME` or `board plugin enable NAME` to change it.
+Disabling pipeline-render skips the existing delivery checks.
 
 Run `board plugin doctor` to check registration and dashboard files. Restart
 servers and refresh open pages after changes. Configure each host separately.
@@ -34,7 +38,7 @@ def register(registry):
 
 A hook exception during validation blocks the operation. Advisory hooks such
 as job estimates warn and let the scheduler use its normal defaults.
-The subsequent migrations connect the registry to individual call sites.
+Run `./bin/plugin-test` to verify registration, configuration and the bundled integrations.
 
 ## project-focus
 

@@ -1,6 +1,7 @@
 """Explicit, local registration for bundled Jolly plugins. No checkout discovery."""
 from __future__ import annotations
 
+import argparse
 from dataclasses import dataclass, field
 from functools import lru_cache
 import importlib.util
@@ -14,19 +15,20 @@ from typing import Callable
 ROOT = Path(__file__).resolve().parents[1] / "plugins"
 CONFIG = Path.home() / ".config/jolly/plugins.json"
 # Keep existing behavior on upgrade when no explicit selection has been saved.
-BUNDLED = ("project-focus", "session-profile", "pipeline-render", "audio-review")
+LEGACY = ("project-focus", "session-profile", "pipeline-render", "audio-review")
+BUNDLED = LEGACY  # Add future opt-in plugins to BUNDLED only.
 
 
 @dataclass
 class Registry:
     before_share: list[Callable] = field(default_factory=list)
-    describe_attachments: list[Callable] = field(default_factory=list)
-    share_arguments: list[Callable] = field(default_factory=list)
-    settings: dict[str, Callable] = field(default_factory=dict)
+    describe_attachments: list[Callable[[Path, list[dict]], None]] = field(default_factory=list)
+    share_arguments: list[Callable[[argparse.ArgumentParser], None]] = field(default_factory=list)
+    settings: dict[str, Callable[[str], None]] = field(default_factory=dict)
     assets: list[Path] = field(default_factory=list)
-    project_priority: list[Callable] = field(default_factory=list)
-    job_limits: list[Callable] = field(default_factory=list)
-    job_finished: list[Callable] = field(default_factory=list)
+    project_priority: list[Callable[[str, str], bool]] = field(default_factory=list)
+    job_limits: list[Callable[[str], tuple[float, float] | None]] = field(default_factory=list)
+    job_finished: list[Callable[[dict, int, float], None]] = field(default_factory=list)
 
     def validate_share(self, **context) -> str:
         # A rejection or exception must stop staging, even if earlier hooks allowed it.
@@ -63,7 +65,7 @@ def selection(path: Path = CONFIG) -> list[str]:
     try:
         data = json.loads(path.read_text())
     except FileNotFoundError:
-        return list(BUNDLED)
+        return list(LEGACY)
     except (OSError, ValueError) as exc:
         raise SystemExit(f"jolly: cannot read {path}: {exc}") from exc
     names = data.get("enabled") if isinstance(data, dict) else None
@@ -94,7 +96,7 @@ def active() -> Registry:
     return load(selection())
 
 
-def configure(args) -> int:
+def configure(args, *, existing_board: bool) -> int:
     names = selection()
     if args.action == "list":
         for name in BUNDLED:
@@ -111,7 +113,7 @@ def configure(args) -> int:
     if args.action == "init":
         if CONFIG.exists():
             raise SystemExit(f"jolly: refusing to overwrite {CONFIG}")
-        names = []
+        names = list(LEGACY) if existing_board else []
     elif args.action == "enable":
         if args.name not in names:
             names.append(args.name)
@@ -122,8 +124,14 @@ def configure(args) -> int:
     with tempfile.NamedTemporaryFile("w", dir=CONFIG.parent, delete=False) as temp:
         json.dump({"enabled": names}, temp, indent=2)
         temp.write("\n")
-    os.replace(temp.name, CONFIG)
-    print(f"Saved {CONFIG}. Restart running services to apply changes.")
+    try:
+        if args.action == "init":
+            os.link(temp.name, CONFIG)  # Never replace a concurrent init.
+        else:
+            os.replace(temp.name, CONFIG)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
+    print(f"Saved {CONFIG}. Enabled: {names}. Restart running services to apply changes.")
     return 0
 
 
@@ -131,6 +139,6 @@ def add_parser(sub):
     actions = sub.add_parser("plugin", help="manage bundled plugins").add_subparsers(dest="action", required=True)
     actions.add_parser("list")
     actions.add_parser("doctor")
-    actions.add_parser("init", help="start with an empty selection on a fresh install")
+    actions.add_parser("init", help="keep legacy plugins for an existing board or start empty for a new board")
     for action in ("enable", "disable"):
         actions.add_parser(action).add_argument("name", choices=BUNDLED)
