@@ -51,3 +51,15 @@ in seconds. All `job_finished(job, code, ended)` observers receive completion.
 The bundled adapter uses the existing trusted local Python file at
 `SIMQ_SESSION_PROFILE` (default `~/.local/lib/session_profile.py`). A missing
 provider leaves the scheduler's normal timeout and ranking rules intact.
+
+## pipeline-render
+
+This delivery policy runs for post, reply and share before staging. It keeps
+the existing `mix_hold` setting, WAV metadata and ZIP checks, and
+`--not-a-mix WHY` explanation. Disabling it removes the option and skips the
+checks, including any existing hold. Settings are retained when disabled.
+
+`share_arguments` callbacks receive an argparse parser. Each `settings` entry
+maps a key to a validator that raises ValueError for invalid input.
+`before_share` receives keyword arguments `conn`, `paths`, `to`, `args` and
+`operator`. It returns an optional note or rejects the delivery.

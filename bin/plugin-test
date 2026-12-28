@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Exercise plugin configuration without using the developer's home directory."""
 import json
+import os
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -35,6 +37,26 @@ test "$1" = --of && test "$2" = "/a b" && echo '{"focus": true}'
                 r.finished(job, 3, 123)
                 self.assertEqual(job["exit"], 3)
                 self.assertEqual(plugins.load([]).limits("build"), (float("inf"),) * 2)
+
+    def test_delivery_configuration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            board = Path(__file__).resolve().with_name("board")
+            env = dict(os.environ, HOME=tmp, BOARD_DB=tmp + "/test.db", BOARD_NO_TMUX="1",
+                       BOARD_SHARE_DIR=tmp + "/files", BOARD_NO_SYNC="1", BOARD_NO_OS_SCAN="1")
+            def run(*args, ok=True):
+                res = subprocess.run([board, *args], env=env, text=True, capture_output=True)
+                self.assertEqual(res.returncode == 0, ok, res.stderr)
+                return res
+            wav = Path(tmp) / "test.wav"
+            wav.write_bytes(b"untagged")
+            share = ("share", str(wav), "-b", "demo", "--to", "", "-m", "check")
+            self.assertIn("pipeline render", run(*share, ok=False).stderr)
+            run("plugin", "disable", "pipeline-render")
+            self.assertNotIn("--not-a-mix", run("share", "--help").stdout)
+            run(*share)
+            run("plugin", "enable", "pipeline-render")
+            self.assertIn("pipeline render", run(*share, ok=False).stderr)
+            run("plugin", "doctor")
 
     def test_selection(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(plugins, "BUNDLED", ("demo",)):
