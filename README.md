@@ -2,6 +2,8 @@
 
 *Not so grim anymore.*
 
+See the [release policy](RELEASES.md). Run `board version` to check your installation.
+
 A local-first agent swarm manager for running parallel coding agents (Claude Code, Gemini / Antigravity, Codex) across multiple machines without losing track of what you asked for.
 
 - **Orders**: double-entry deliverable ledger backed by SQLite FTS5, carrying your verbatim request, verification command, assigned worker, and host placement.

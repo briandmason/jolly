@@ -61,6 +61,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
+APP_VERSION = (Path(__file__).resolve().parents[1] / "VERSION").read_text().strip()
 DEFAULT_DB = Path("~/.local/state/board/board.db").expanduser()
 STATE_SHARE_DIR = Path("~/.local/state/board/shared").expanduser()
 DESKTOP_SHARE_DIR = Path("~/Desktop/From Agents").expanduser()
@@ -6424,7 +6425,9 @@ def add_filter_args(p: argparse.ArgumentParser, include_after: bool = False) -> 
 
 def build_parser(*, management_only: bool = False) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="board", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--version", action="version", version=f"Jolly {APP_VERSION}")
     sub = parser.add_subparsers(dest="cmd")
+    sub.add_parser("version", help="print the Jolly application version")
 
     jolly_plugins.add_parser(sub)
     if management_only:
@@ -6717,12 +6720,15 @@ def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     # Keep recovery commands available even when an enabled bundle fails to import.
     parser = build_parser(management_only=raw_argv[:1] == ["plugin"])
-    if not raw_argv or (raw_argv[0].startswith("-") and raw_argv[0] not in ("-h", "--help")):
+    if not raw_argv or (raw_argv[0].startswith("-") and raw_argv[0] not in ("-h", "--help", "--version")):
         raw_argv = ["list", *raw_argv]
     args = parser.parse_args(raw_argv)
 
     if args.cmd == "plugin":
         return jolly_plugins.configure(args, existing_board=db_path().exists())
+    if args.cmd == "version":
+        print(f"Jolly {APP_VERSION}")
+        return 0
 
     dispatch = {
         "create": cmd_create, "new": cmd_create, "boards": cmd_boards,
