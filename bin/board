@@ -2057,12 +2057,9 @@ def run_self_update(*, restart_web: bool = False, defer_restart: bool = False) -
     before_p = subprocess.run(["git", "-C", str(repo), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=10)
     before = before_p.stdout.strip() if before_p.returncode == 0 else ""
 
-    fetch_p = subprocess.run(["git", "-C", str(repo), "fetch", "origin", "main"], capture_output=True, text=True, timeout=60)
-    if fetch_p.returncode != 0:
-        raise RuntimeError(f"git fetch origin main failed: {(fetch_p.stderr or fetch_p.stdout).strip()}")
-    merge_p = subprocess.run(["git", "-C", str(repo), "merge", "--ff-only", "origin/main"], capture_output=True, text=True, timeout=30)
-    if merge_p.returncode != 0:
-        raise RuntimeError(f"git merge --ff-only origin/main failed: {(merge_p.stderr or merge_p.stdout).strip()}")
+    import release_guard
+    commit = release_guard.target(repo)
+    release_guard.git(repo, "merge", "--ff-only", commit)
 
     after_p = subprocess.run(["git", "-C", str(repo), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=10)
     after = after_p.stdout.strip() if after_p.returncode == 0 else before
@@ -4987,6 +4984,17 @@ def cmd_sql(args) -> int:
 
 
 def cmd_self_update(args) -> int:
+    if args.to is not None:
+        if args.host or args.restart_web or args.json:
+            sys.exit("explicit release selection is local only, without --restart-web or --json")
+        import release_guard
+        try:
+            release_guard.install_tag(_self_update_repo(), args.to, args.check)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            sys.exit(f"board self-update: {exc}")
+        return 0
+    if args.check:
+        sys.exit("--check requires --to X.Y.Z")
     with contextlib.closing(connect()) as conn:
         try:
             res = dispatch_self_update(conn, host=args.host or "", restart_web=bool(args.restart_web))
@@ -5275,10 +5283,13 @@ _SYNC_LOCK = threading.Lock()
 _PRE_RSYNCED_SLUGS: dict[tuple[str, str], int] = {}
 
 
+SYNC_PROTOCOL = 1  # Changes independently of application releases.
+
+
 def export_jsonl(conn: sqlite3.Connection, since: str | None = None, *, req_since: str | None = None) -> str:
     me = local_host()
     ts_now = now_utc()
-    hdr = {"kind": "host", "host": me, "at": ts_now}
+    hdr = {"kind": "host", "host": me, "at": ts_now, "protocol": SYNC_PROTOCOL}
     if req_since:
         hdr["since"] = req_since
     lines = [json.dumps(hdr)]
@@ -5372,6 +5383,8 @@ def import_jsonl(conn: sqlite3.Connection, text: str) -> dict:
             continue
         k = rec.get("kind")
         if k == "host":
+            if rec.get("protocol", 1) != SYNC_PROTOCOL:
+                raise RuntimeError("incompatible Jolly sync protocol")
             remote_host = rec.get("host")
             req_since = rec.get("since") or None
         elif k == "broadcast":
@@ -6668,7 +6681,9 @@ def build_parser(*, management_only: bool = False) -> argparse.ArgumentParser:
     p_tt.add_argument("--host", default="", help="target host (or 'all' for local + all synced peers)")
     p_tt.add_argument("--json", action="store_true")
 
-    p_su = sub.add_parser("self-update", help="fast-forward agent-ops from origin/main + install.sh (locally or on --host)")
+    p_su = sub.add_parser("self-update", help="fast-forward Jolly within the installed major from origin/main + install.sh (locally or on --host)")
+    p_su.add_argument("--to", metavar="X.Y.Z", help="install an exact local release from origin tag vX.Y.Z")
+    p_su.add_argument("--check", action="store_true", help="fetch and verify --to without installing")
     p_su.add_argument("--host", default="", help="target host (or 'all' for local + all synced peers)")
     p_su.add_argument("--restart-web", action="store_true", help="restart local board-web LaunchAgent if loaded")
     p_su.add_argument("--json", action="store_true")

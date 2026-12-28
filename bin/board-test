@@ -1448,6 +1448,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 subprocess.run(["git", "clone", str(su_origin), str(su_work)], check=True, capture_output=True)
                 for gcmd in (["config", "user.email", "t@e"], ["config", "user.name", "T"], ["checkout", "-B", "main"]):
                     subprocess.run(["git", "-C", str(su_work), *gcmd], check=True, capture_output=True)
+                (su_work / "VERSION").write_text("0.1.0\n")
                 (su_work / "version.txt").write_text("v1\n")
                 (su_work / "install.sh").write_text(f"#!/bin/bash\nset -euo pipefail\ncat version.txt >> {str(su_install_marker)!r}\n")
                 (su_work / "install.sh").chmod(0o755)
