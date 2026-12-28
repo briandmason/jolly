@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import closing
 import fcntl
+import getpass
 import json
 import os
 from pathlib import Path
@@ -12,8 +13,28 @@ import tempfile
 
 CONFIG = Path.home() / ".config/jolly"
 FILES = ("operator.json", "plugins.json", "migrations.json")
-# Append (stable ID, idempotent callback) pairs in release order.
-STEPS = ()
+
+
+def operator(db):
+    from jolly_identity import identity
+    path = CONFIG / "operator.json"
+    handle, name = identity("ben" if db.exists() else getpass.getuser())
+    if not path.exists():
+        atomic_json(path, {"handle": handle, "display_name": name})
+
+
+def plugins(db):
+    import jolly_plugins
+    path = CONFIG / "plugins.json"
+    names = jolly_plugins.selection(path) if path.exists() or db.exists() else []
+    registry = jolly_plugins.load(names)
+    for asset in registry.assets:
+        asset.read_bytes()
+    if not path.exists():
+        atomic_json(path, {"enabled": names})
+
+
+STEPS = (("001-operator", operator), ("002-plugins", plugins))
 
 
 def read_config(path):
@@ -69,6 +90,9 @@ def pending():
     done = read_config(CONFIG / "migrations.json").get("completed", [])
     if not isinstance(done, list) or done != [name for name, _ in STEPS][:len(done)]:
         raise ValueError("unrecognized migration history, check the installed release")
+    for step, name in (("001-operator", "operator.json"), ("002-plugins", "plugins.json")):
+        if step in done and not (CONFIG / name).is_file():
+            raise ValueError(f"missing {name} after {step}, restore the saved configuration")
     return done, STEPS[len(done):]
 
 
@@ -76,6 +100,10 @@ def run(db, *, check=False, backup=False, doctor=False):
     if check or doctor:
         verify(db)
         _, todo = pending()
+        if doctor and not todo:
+            import jolly_plugins
+            for asset in jolly_plugins.active().assets:
+                asset.read_bytes()
         print(f"Database: {db} ({'healthy' if db.exists() else 'new'})")
         print("Pending:", ", ".join(name for name, _ in todo) or "none")
         return int(doctor and bool(todo))
