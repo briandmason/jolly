@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Run against a temporary WAL database, never the installed board."""
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+import board_upgrade as up
+
+
+class UpgradeTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        config = patch.object(up, "CONFIG", self.root / "config")
+        config.start()
+        self.addCleanup(config.stop)
+        self.db = self.root / "board.db"
+
+    def test_check_is_read_only(self):
+        up.run(self.db, check=True)
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_resume(self):
+        conn = sqlite3.connect(self.db)
+        self.addCleanup(conn.close)
+        conn.executescript("pragma journal_mode=wal; create table boards(id); create table posts(id); insert into posts values(7)")
+        up.atomic_json(up.CONFIG / "plugins.json", {"enabled": []})
+        calls = []
+        def second(db):
+            if calls.count("first") == 1 and "fail" not in calls:
+                calls.append("fail")
+                raise ValueError("interrupted")
+        with patch.object(up, "STEPS", (("one", lambda db: calls.append("first")), ("two", second))):
+            with self.assertRaisesRegex(ValueError, "interrupted"):
+                up.run(self.db)
+            dest, = (self.root / "upgrade-backups").iterdir()
+            self.assertEqual(up.read_config(dest / "plugins.json"), {"enabled": []})
+            copy = sqlite3.connect(dest / "board.db")
+            self.addCleanup(copy.close)
+            self.assertEqual(copy.execute("select * from posts").fetchall(), [(7,)])
+            self.assertEqual(up.run(self.db, doctor=True), 1)
+            up.run(self.db)
+            up.run(self.db)
+            self.assertEqual(calls, ["first", "fail"])
+            self.assertEqual(up.run(self.db, doctor=True), 0)
+
+    def test_corrupt(self):
+        self.db.write_bytes(b"invalid sqlite")
+        with self.assertRaises(sqlite3.DatabaseError):
+            up.run(self.db, backup=True)
+        self.assertFalse((self.root / "upgrade-backups").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

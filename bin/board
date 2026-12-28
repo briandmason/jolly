@@ -6654,6 +6654,12 @@ def build_parser(*, management_only: bool = False) -> argparse.ArgumentParser:
     p_setting.add_argument("value", nargs="?")
     p_setting.add_argument("--json", action="store_true")
 
+    upgrade = sub.add_parser("upgrade", help="apply local migrations for the installed release")
+    mode = upgrade.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="check integrity and list pending steps without applying")
+    mode.add_argument("--backup", action="store_true", help="save a verified snapshot without applying steps")
+    sub.add_parser("doctor", help="check database and migration status")
+
     p_tidy = sub.add_parser("tidy", help="clean old shared files on non-keeper Macs")
     p_tidy.add_argument("--dry-run", action="store_true")
 
@@ -6747,6 +6753,13 @@ def main(argv: list[str] | None = None) -> int:
         "_sync-exchange": cmd_sync_exchange, "_moved": cmd_moved,
         "status": cmd_status, "channels": cmd_status, "sql": cmd_sql,
     }
+    if args.cmd in ("upgrade", "doctor"):
+        import board_upgrade
+        try:
+            return board_upgrade.run(db_path(), doctor=args.cmd == "doctor",
+                                     check=getattr(args, "check", False), backup=getattr(args, "backup", False))
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            sys.exit(f"board {args.cmd}: {exc}")
     if args.cmd in dispatch:
         return dispatch[args.cmd](args)
     if args.cmd == "move":
