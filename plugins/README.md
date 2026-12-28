@@ -1,6 +1,6 @@
 # Bundled plugins
 
-Run `board plugin init` once. On a fresh installation this writes
+The installer runs `board upgrade` automatically. On a fresh installation this writes
 `{"enabled": []}` to `~/.config/jolly/plugins.json`. When the active board
 database already exists, initialization preserves the four legacy plugins.
 It never overwrites an existing selection or modifies the database.

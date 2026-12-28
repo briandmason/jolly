@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Run ./bin/cutover-test /path/to/guarded-alpha against a disposable local origin."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+
+
+def main(alpha):
+    current = Path(__file__).resolve().parents[1]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        origin, client, home = root / "origin", root / "client", root / "user"
+        home.mkdir()
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("BOARD_", "JOLLY_", "GIT_"))}
+        env.update(HOME=str(home), BOARD_NO_SYNC="1", BOARD_NO_TMUX="1", BOARD_NO_OS_SCAN="1",
+                   BOARD_DB=str(home / "board.db"), USER="tester", LOGNAME="tester")
+
+        def run(*args, cwd=root, ok=True):
+            proc = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True)
+            if (proc.returncode == 0) != ok:
+                raise AssertionError((args, proc.stdout, proc.stderr))
+            return proc.stdout + proc.stderr
+
+        def publish(src):
+            for name in ("bin", "lib", "plugins", "front"):
+                if (src / name).is_dir():
+                    shutil.copytree(src / name, origin / name, dirs_exist_ok=True,
+                                    ignore=shutil.ignore_patterns("__pycache__"))
+            for name in ("VERSION", "install.sh", ".gitignore"):
+                shutil.copy2(src / name, origin / name)
+            run("git", "add", ".", cwd=origin)
+            run("git", "-c", "user.email=test@example.org", "-c", "user.name=Test",
+                "commit", "-m", (src / "VERSION").read_text().strip(), cwd=origin)
+
+        run("git", "init", "-b", "main", origin)
+        publish(alpha)
+        run("git", "clone", origin, client)
+        board = client / "bin/board"
+        run(board, "create", "demo")
+        run(board, "post", "-b", "demo", "--from", "ben", "keep this")
+        publish(current)
+        run("git", "tag", "v1.0.0", cwd=origin)
+        assert "major upgrade" in run(board, "self-update", ok=False)
+        run(board, "self-update", "--to", "1.0.0", "--check")
+        assert "0." in run(board, "version")
+        config = home / ".config/jolly"
+        assert not (config / "migrations.json").exists()
+        run(board, "self-update", "--to", "1.0.0")
+        assert "1.0.0" in run(home / "bin/board", "version")
+        assert json.loads((config / "operator.json").read_text())["handle"] == "ben"
+        assert len(json.loads((config / "plugins.json").read_text())["enabled"]) == 4
+        snapshots = list((home / "upgrade-backups").glob("*/board.db"))
+        assert snapshots
+        for path in [home / "board.db", *snapshots]:
+            with sqlite3.connect(path) as conn:
+                assert conn.execute("SELECT author, body FROM posts").fetchone() == ("ben", "keep this")
+        run(board, "upgrade")
+        run(board, "doctor")
+        assert len(list((home / "upgrade-backups").glob("*/board.db"))) == len(snapshots)
+        print("ok: automatic refusal, preview, explicit tag, backups, existing identity, replay")
+
+        fresh = root / "new"
+        fresh.mkdir()
+        env.update(HOME=str(fresh), BOARD_DB=str(fresh / "board.db"))
+        run(client / "install.sh")
+        config = fresh / ".config/jolly"
+        assert json.loads((config / "operator.json").read_text())["handle"] == "tester"
+        assert json.loads((config / "plugins.json").read_text())["enabled"] == []
+        print("ok: fresh install")
+        custom = root / "custom"
+        config = custom / ".config/jolly"
+        config.mkdir(parents=True)
+        (config / "plugins.json").write_text('{"enabled":["audio-review"]}')
+        env.update(HOME=str(custom), BOARD_DB=str(custom / "board.db"), JOLLY_USER="alex")
+        run(board, "upgrade")
+        assert json.loads((config / "operator.json").read_text())["handle"] == "alex"
+        assert json.loads((config / "plugins.json").read_text())["enabled"] == ["audio-review"]
+        print("ok: custom operator and plugin selection")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("alpha", type=Path)
+    main(parser.parse_args().alpha.resolve())

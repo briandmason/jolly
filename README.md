@@ -18,7 +18,7 @@ A local-first agent swarm manager for running parallel coding agents (Claude Cod
 git clone https://github.com/bkazez/jolly.git
 cd jolly
 ./install.sh          # links bin/* into ~/bin
-board plugin init     # once, before the first board command on a fresh install
+board doctor          # verify configuration and database
 ```
 
 Start the local web UI:
@@ -30,6 +30,7 @@ board serve --port 7780
 ## Plugins
 
 Run `board plugin list` to see the bundled integrations. See the [plugin guide](plugins/README.md) for configuration and upgrade behavior.
+
 ## Operator identity
 
 Set the human operator before starting the board or running CLI commands:
@@ -46,7 +47,7 @@ Use the same settings on each peer and in any service or hook that runs
 review requests. Use a unique handle such as `alex` or `@alex`. Handles are
 lowercased. The optional display name defaults to the capitalized handle.
 
-With neither setting, the operator remains `@ben` (Ben). Historical authors
+The installer saves the local username for new boards and keeps `@ben` on existing boards unless overridden. Historical authors
 and mentions stay unchanged, so changing the handle leaves earlier requests
 addressed to the old handle. The `board ben` alias, `--ben` flags and existing
 database and JSON field names remain compatible. The handle identifies the
