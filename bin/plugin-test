@@ -24,6 +24,18 @@ test "$1" = --of && test "$2" = "/a b" && echo '{"focus": true}'
                     self.assertTrue(plugins.load(["project-focus"]).focused("/a b", client))
                     self.assertFalse(plugins.load([]).focused("/a b", client))
 
+    def test_profile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "provider.py"
+            path.write_text("def simq_limits(label): return (5, 9)\ndef record_simq(job, code, ended): job['exit'] = code")
+            with patch.dict("os.environ", SIMQ_SESSION_PROFILE=str(path)):
+                r = plugins.load(["session-profile"])
+                self.assertEqual(r.limits("build"), (5, 9))
+                job = {}
+                r.finished(job, 3, 123)
+                self.assertEqual(job["exit"], 3)
+                self.assertEqual(plugins.load([]).limits("build"), (float("inf"),) * 2)
+
     def test_selection(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(plugins, "BUNDLED", ("demo",)):
             path = Path(tmp) / "plugins.json"
