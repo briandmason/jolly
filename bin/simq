@@ -97,6 +97,7 @@ _LIB_DIR = Path(__file__).resolve().parent.parent / "lib"
 if str(_LIB_DIR) not in sys.path:
     sys.path.insert(0, str(_LIB_DIR))
 import deadlines
+import jolly_plugins
 
 HOME = Path.home()
 DIR = Path(os.environ.get("SIMQ_DIR", str(HOME / ".cache/simq"))).expanduser()
@@ -682,18 +683,6 @@ def describe(job):
 CALM_AGES = 30            # minutes a calm job waits before it goes ahead of later high-priority ones
 
 
-def is_focus_cwd(cwd):
-    """Whether CWD belongs to Ben's #1 ranked venture (`manage --of`), so focus work outranks background repos automatically."""
-    exe = os.environ.get("SIMQ_MANAGE") or (None if os.environ.get("SIMQ_DIR") else "")
-    if not exe or not Path(exe).is_file():
-        return False
-    try:
-        out = subprocess.run([exe, "--of", str(cwd)], capture_output=True, text=True, timeout=2).stdout
-        return bool((json.loads(out) or {}).get("focus"))
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return False
-
-
 def load_room(running, now=None, *, load_1m=None, disk_free_gb=None, cpus=None, cap=None, hw=None):
     """Whether this Mac has headroom to admit another job (simulator or heavy) right now.
 
@@ -969,7 +958,7 @@ def run(argv):
         wait_limit = run_limit = float("inf")
     # Estimated duration for Shortest-Job-First ordering: use historical run limit when known, else timeout hint.
     est_sec = min(float(timeout) * 60.0, run_limit) if run_limit < float("inf") else float(timeout) * 60.0
-    focus = is_focus_cwd(cwd)
+    focus = jolly_plugins.active().focused(cwd, "simq")
 
     resume_id = os.environ.pop("SIMQ_RESUME_ID", None)
     with locked():

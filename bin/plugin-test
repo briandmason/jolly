@@ -12,6 +12,18 @@ import jolly_plugins as plugins
 
 
 class RegistryTests(unittest.TestCase):
+    def test_project_focus(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tool = Path(tmp) / "manage"
+            tool.write_text("""#!/bin/sh
+test "$1" = --of && test "$2" = "/a b" && echo '{"focus": true}'
+""")
+            tool.chmod(0o755)
+            with patch.dict("os.environ", BOARD_MANAGE=str(tool), SIMQ_MANAGE=str(tool)):
+                for client in ("board", "simq"):
+                    self.assertTrue(plugins.load(["project-focus"]).focused("/a b", client))
+                    self.assertFalse(plugins.load([]).focused("/a b", client))
+
     def test_selection(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(plugins, "BUNDLED", ("demo",)):
             path = Path(tmp) / "plugins.json"
